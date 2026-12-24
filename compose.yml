@@ -1,0 +1,141 @@
+name: sentinel-ai-360
+x-backend: &backend
+  restart: unless-stopped
+  environment: &backend-env
+    DB_USER: sentinel
+    DB_PASSWORD: ${DB_PASSWORD:-sentinel-local}
+    KAFKA_BOOTSTRAP: kafka:9092
+    LAB_KEY: ${LAB_KEY:-local-lab-key-change-me}
+    JAVA_TOOL_OPTIONS: "-Xms64m -Xmx320m"
+  depends_on:
+    postgres:
+      condition: service_healthy
+    kafka:
+      condition: service_healthy
+  networks: [lab]
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: sentinel
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-sentinel-local}
+      POSTGRES_DB: postgres
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infra/init-databases.sql:/docker-entrypoint-initdb.d/01-databases.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U sentinel -d postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [lab]
+  kafka:
+    image: apache/kafka:3.9.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+    volumes: [kafka-data:/var/lib/kafka/data]
+    healthcheck:
+      test: ["CMD-SHELL","/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 18
+    networks: [lab]
+  inventory:
+    <<: *backend
+    build:
+      context: .
+      args: {MODULE: inventory-service}
+    environment:
+      <<: *backend-env
+      DB_URL: jdbc:postgresql://postgres:5432/inventory
+  payment:
+    <<: *backend
+    build:
+      context: .
+      args: {MODULE: payment-service}
+    environment:
+      <<: *backend-env
+      DB_URL: jdbc:postgresql://postgres:5432/payment
+  order:
+    <<: *backend
+    build:
+      context: .
+      args: {MODULE: order-service}
+    environment:
+      <<: *backend-env
+      DB_URL: jdbc:postgresql://postgres:5432/order
+      INVENTORY_URL: http://inventory:8082
+      PAYMENT_URL: http://payment:8083
+  sentinel:
+    <<: *backend
+    build:
+      context: .
+      args: {MODULE: sentinel-service}
+    environment:
+      <<: *backend-env
+      DB_URL: jdbc:postgresql://postgres:5432/sentinel
+      INVENTORY_URL: http://inventory:8082
+      PAYMENT_URL: http://payment:8083
+      ORDER_URL: http://order:8081
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+      AI_ENABLED: ${AI_ENABLED:-false}
+      OPERATOR_PASSWORD: ${OPERATOR_PASSWORD:-sentinel-demo}
+      VIEWER_PASSWORD: ${VIEWER_PASSWORD:-viewer-demo}
+      JAVA_TOOL_OPTIONS: "-Xms64m -Xmx512m"
+    depends_on:
+      postgres: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+      order: {condition: service_started}
+      inventory: {condition: service_started}
+      payment: {condition: service_started}
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    ports: ["127.0.0.1:8090:80"]
+    depends_on: [sentinel,order]
+    networks: [lab]
+  ollama:
+    image: ollama/ollama:0.6.8
+    profiles: [ai]
+    volumes: [ollama-data:/root/.ollama]
+    networks: [lab]
+  prometheus:
+    image: prom/prometheus:v3.3.0
+    profiles: [monitoring]
+    volumes: ["./infra/prometheus.yml:/etc/prometheus/prometheus.yml:ro", "prometheus-data:/prometheus"]
+    ports: ["127.0.0.1:9090:9090"]
+    networks: [lab]
+  grafana:
+    image: grafana/grafana:11.6.0
+    profiles: [monitoring]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-grafana-local}
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./infra/grafana-datasource.yml:/etc/grafana/provisioning/datasources/prometheus.yml:ro
+    ports: ["127.0.0.1:3000:3000"]
+    networks: [lab]
+networks:
+  lab:
+volumes:
+  postgres-data:
+  kafka-data:
+  ollama-data:
+  prometheus-data:
+  grafana-data:

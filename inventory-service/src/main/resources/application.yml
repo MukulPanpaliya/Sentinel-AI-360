@@ -1,0 +1,35 @@
+server:
+  port: 8082
+spring:
+  application:
+    name: inventory
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/inventory}
+    username: ${DB_USER:sentinel}
+    password: ${DB_PASSWORD:sentinel-local}
+    hikari:
+      maximum-pool-size: 5
+      connection-timeout: 2000
+  sql:
+    init:
+      mode: always
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        max.block.ms: 2500
+        delivery.timeout.ms: 10000
+        request.timeout.ms: 3000
+lab:
+  key: ${LAB_KEY:local-lab-key-change-me}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus,metrics
+services:
+  inventory: ${INVENTORY_URL:http://localhost:8082}
+  payment: ${PAYMENT_URL:http://localhost:8083}

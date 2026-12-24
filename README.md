@@ -162,3 +162,7 @@ Swagger: http://localhost:8090/swagger-ui/index.html (Sentinel API). The Java se
 - [Verification status](docs/VERIFICATION.md)
 
 The project is an educational MVP. It deliberately excludes multi-instance fault administration, TLS and production IAM, JWT/service discovery, external notifications, full distributed tracing, production payment reconciliation, Toxiproxy infrastructure-level faults, multi-broker Kafka high availability and public deployment. Add these incrementally after understanding the core system. Do not claim they are implemented.
+
+### Automated GitHub build
+
+The **Build and test** GitHub Actions workflow runs Maven verification and builds the Angular frontend on pushes to `main`, pull requests and manual dispatch. The successful jobs publish short-retention executable JARs and static frontend build artifacts in the workflow run. This is continuous integration, not public hosting of the Java/Kafka/PostgreSQL lab. To deploy the full working application locally use Docker Compose as described above. Do not bind demo fault controls to a public interface.
