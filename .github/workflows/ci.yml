@@ -20,7 +20,19 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
+      - name: Verify Docker is available
+        run: docker info
       - run: mvn -B -ntp verify
+      - name: Require PostgreSQL integration test to execute
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          root = ET.parse("sentinel-service/target/surefire-reports/TEST-dev.sentinel.sentinel.IncidentStoreIntegrationTest.xml").getroot()
+          assert int(root.attrib["tests"]) > 0, "No integration tests executed"
+          assert int(root.attrib["skipped"]) == 0, "PostgreSQL integration test was skipped"
+          assert int(root.attrib["failures"]) == 0 and int(root.attrib["errors"]) == 0, "Integration test failed"
+          print("PostgreSQL integration test executed and passed.")
+          PY
       - name: Package executable service JARs
         uses: actions/upload-artifact@v4
         with:
